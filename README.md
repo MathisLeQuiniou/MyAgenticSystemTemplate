@@ -110,29 +110,30 @@ and `context` (merged dict). Extend it with your own keys; use the reducers
 # in BaseGraph.build(); state_schema = DeepAgentHostState
 agent = DeepAgent(
     "deep_researcher",
-    prompt="deep_researcher",
+    prompt="deep_researcher",   # prompts/<name>.md or plain text, {placeholders} filled from the state
     tools=self.tools.get("search_knowledge_base", "calculate"),
-    skills=self.skills.get_many("financial-calculations"),
-    subagents=[...],          # optional deepagents.SubAgent specs (called through `task`)
+    skills=["/skills/"],        # skill folders in the agent's filesystem (backend/skills/ is mounted there)
+    subagents=[...],            # optional deepagents.SubAgent specs (called through `task`)
 )
 builder.add_node(agent.name, agent.as_node())
 ```
+`DeepAgent` is a thin wrapper around `create_deep_agent()`: any other argument
+(`backend`, `permissions`, `memory`, `interrupt_on`, `response_format`...) is passed through.
 - **Composable**: the deep agent is a node like any other (routers, writers,
   `LLMAgent`s around it). It shares `messages` with the parent graph.
 - **State**: with `DeepAgentHostState` (or its `todos` / `files` keys in your
   state), the last todo list and the virtual files are kept in the parent
   state: visible in `/state` and the run output; `files` are kept from one
   turn of a thread to the next.
-- **Model**: built with its `model_profile` (or the default), but every model
-  call of the agent and of its subagents uses the run's model chosen in the UI
-  (`RunModelMiddleware`). The summarization middleware keeps the build-time model.
-- **Skills**: exposed read-only under `/skills/` in the agent's virtual
-  filesystem (only the given skills are listed; writes are denied). The agent
-  opens `/skills/<name>/SKILL.md` with `read_file`: in the trace it is a
-  `read_file` call, not a **SKILL** badge.
+- **Filesystem**: by default virtual files live in the state (`StateBackend`)
+  and `backend/skills/` is mounted read-only under `/skills/`. Every skill of
+  the folder is available to the agent; pass your own `backend=` to change it.
+- **Model**: the run's model (chosen in the UI / API) > the agent's
+  `model_profile` > default. Subagents without their own `model` use the same.
+- **Prompt**: `format_prompt(state)` fills `{placeholders}`; the compiled agent
+  is cached and rebuilt only when the prompt or the model changes.
 - **Planning**: `write_todos` (`TodoListMiddleware`) is added by `DeepAgent`
   (`planning=False` to remove it); it is not a default of `create_deep_agent`.
-- **Prompt**: fixed when the agent is built (no `{today}` / `format_prompt`).
 - **Trace**: subagents run inside the `task` tool; their steps are nested
   under the `task` span in the timeline (`node_path` like
   `deep_researcher:tools:model`) but have no box in the graph view.

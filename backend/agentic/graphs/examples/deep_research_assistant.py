@@ -2,7 +2,7 @@
 
     START -> deep_researcher[model <-> tools (+ middleware nodes)] -> END
 
-- `deep_researcher`: `DeepAgent` with the same tools and skill as the
+- `deep_researcher`: `DeepAgent` with the same tools and skills as the
   `research_assistant` researcher, plus the deep agent's built-in tools:
   planning (`write_todos`), virtual files (`ls`, `read_file`, `write_file`,
   `edit_file`, `glob`, `grep`) and subagents (`task`).
@@ -34,7 +34,7 @@ class DeepResearchAssistantGraph(BaseGraph):
             "deep_researcher",
             prompt="deep_researcher",
             tools=self.tools.get("search_knowledge_base", "calculate", "get_current_time"),
-            skills=self.skills.get_many("financial-calculations"),
+            skills=["/skills/"],
         )
 
         builder = StateGraph(self.state_schema)
