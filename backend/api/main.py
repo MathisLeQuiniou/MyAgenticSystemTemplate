@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from langchain_core.tracers.langchain import wait_for_all_tracers
 
 from backend.agentic.graphs import GraphRegistry
 from backend.agentic.skills import SkillRegistry
@@ -78,6 +79,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         finally:
             # cancel running runs while the database is still open to record it
             await run_service.shutdown()
+            # LangSmith uploads traces in the background: flush them before exiting
+            # (no-op when LANGSMITH_TRACING is off)
+            wait_for_all_tracers()
 
 
 def register_error_handlers(app: FastAPI) -> None:

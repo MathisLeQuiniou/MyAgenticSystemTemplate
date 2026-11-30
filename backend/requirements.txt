@@ -8,6 +8,9 @@ langchain-mcp-adapters
 mcp
 deepagents
 
+# --- Observability ------------------------------------------------------
+langsmith  # optional tracing to LangSmith, enabled with LANGSMITH_TRACING=true
+
 # --- API ------------------------------------------------------------------
 fastapi
 uvicorn

@@ -129,10 +129,22 @@ class RunService:
         def run_event(type_: EventType, payload: dict[str, Any]) -> TraceEvent:
             return TraceEvent(run_id=run.id, type=type_, name=graph.name, timestamp=utcnow(), payload=payload)
 
+        # `run_id` makes the root LangChain run (and thus the LangSmith trace, when
+        # LANGSMITH_TRACING is on) share the app run id. `metadata` and `tags` are
+        # inherited by every child run; `thread_id` groups turns into LangSmith threads.
         config: dict[str, Any] = {
             "configurable": {"thread_id": run.thread_id, "model_profile": run.model_profile},
             "recursion_limit": settings.graph_recursion_limit,
-            "metadata": {"app_run_id": str(run.id), "graph": graph.name},
+            "run_id": run.id,
+            "run_name": graph.name,
+            "tags": [f"graph:{graph.name}", f"env:{settings.app_env}"],
+            "metadata": {
+                "app_run_id": str(run.id),
+                "graph": graph.name,
+                "thread_id": run.thread_id,
+                "model_profile": run.model_profile or settings.default_model_profile or "default",
+                "app_env": settings.app_env,
+            },
         }
 
         started = utcnow()

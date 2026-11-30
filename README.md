@@ -228,6 +228,29 @@ The default profile is set in `models.yaml` (`default:`) or through
 (`app.events`) and publishes them on the `EventBus`; `GET /api/runs/{id}/stream`
 replays the history, then streams live (SSE).
 
+#### LangSmith (optional)
+The same runs can also be sent to [LangSmith](https://docs.langchain.com/langsmith/home),
+in parallel with the built-in trace (the frontend keeps working unchanged).
+LangGraph, LangChain and deepagents trace natively, so it only takes
+environment variables in `.env` (see `.env.example`):
+
+```bash
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=lsv2_...
+LANGSMITH_PROJECT=my-agentic-system
+# LANGSMITH_ENDPOINT=https://eu.api.smith.langchain.com   # EU organizations
+```
+
+`./app.sh` exports `.env`; when starting `uvicorn` yourself, export these
+variables first. Each LangSmith trace:
+- has the **same id as the app run** (`/api/runs/{id}` ↔ LangSmith run id),
+  and is named after the graph;
+- carries `app_run_id`, `graph`, `thread_id`, `model_profile` and `app_env`
+  metadata plus `graph:<name>` / `env:<app_env>` tags on every child run;
+  `thread_id` groups the turns of a conversation into a LangSmith thread.
+
+Pending traces are flushed when the API shuts down.
+
 ### Database
 | Schema | Content | Managed by |
 |---|---|---|
@@ -262,5 +285,5 @@ displayed run".
 ## Roadmap ideas
 - Human-in-the-loop with LangGraph's `interrupt()` + resume through the API.
 - Multi-process EventBus (Redis pub/sub or Postgres LISTEN/NOTIFY) for several workers.
-- Export to Langfuse / OpenTelemetry in addition to the built-in trace.
+- Export to Langfuse / OpenTelemetry in addition to the built-in trace (LangSmith is supported, see Observability).
 - Authentication for the API and the frontend.
