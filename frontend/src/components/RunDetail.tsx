@@ -5,6 +5,7 @@ import { useRunEvents } from "../hooks/useRunEvents";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
 import { buildSpanTree, computePath, formatDuration, traversedEdges, type Span } from "../lib/trace";
 import { GraphView } from "./GraphView";
+import { Markdown } from "./Markdown";
 import { SpanDetails } from "./SpanDetails";
 import { StatusBadge } from "./StatusBadge";
 import { Timeline } from "./Timeline";
@@ -129,7 +130,7 @@ export function RunDetail({ runId, onRunChanged, onRunDeleted }: Props) {
       {(answer || errorMsg) && (
         <section className={`answer ${errorMsg && !answer ? "answer-error" : ""}`}>
           <h4>{answer ? "Final answer" : "Error"}</h4>
-          <div>{answer ?? errorMsg}</div>
+          {answer ? <Markdown>{String(answer)}</Markdown> : <div className="answer-error-text">{errorMsg}</div>}
         </section>
       )}
 
