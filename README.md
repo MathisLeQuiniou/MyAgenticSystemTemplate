@@ -113,25 +113,63 @@ agent = DeepAgent(
     prompt="deep_researcher",   # prompts/<name>.md or plain text, {placeholders} filled from the state
     tools=self.tools.get("search_knowledge_base", "calculate"),
     skills=["/skills/"],        # skill folders in the agent's filesystem (backend/skills/ is mounted there)
-    subagents=[...],            # optional deepagents.SubAgent specs (called through `task`)
+    middleware=[MyMiddleware, lambda: SummarizationMiddleware(...)],   # instances or factories
+    interpreter=True,           # `eval` tool (JavaScript, langchain-quickjs)
+    subagents=[{"name": ..., "description": ..., "system_prompt": "critic"}, other_deep_agent],
+    subagent_defaults={"skills": ["/skills/"], "middleware": [lambda: ToolCallLimitMiddleware(run_limit=10)]},
+    backend=partial(default_backend, workspace="/workspace/"),         # + tmp/agents_fs/{thread_id}
 )
 builder.add_node(agent.name, agent.as_node())
 ```
 `DeepAgent` is a thin wrapper around `create_deep_agent()`: any other argument
-(`backend`, `permissions`, `memory`, `interrupt_on`, `response_format`...) is passed through.
+(`permissions`, `memory`, `interrupt_on`, `response_format`...) is passed through.
+The deep agent is **built at the start of every run** (~10 ms) from the run's
+config, so its backend can depend on the `thread_id`, which only exists once a
+run starts.
 - **Composable**: the deep agent is a node like any other (routers, writers,
   `LLMAgent`s around it). It shares `messages` with the parent graph.
 - **State**: with `DeepAgentHostState` (or its `todos` / `files` keys in your
   state), the last todo list and the virtual files are kept in the parent
   state: visible in `/state` and the run output; `files` are kept from one
   turn of a thread to the next.
-- **Filesystem**: by default virtual files live in the state (`StateBackend`)
-  and `backend/skills/` is mounted read-only under `/skills/`. Every skill of
-  the folder is available to the agent; pass your own `backend=` to change it.
+- **Filesystem** (`agents/deep_agent_backends.py`): `backend=` takes a backend or a
+  function `(thread_id) -> backend`. The default, `default_backend`, keeps
+  virtual files in the state (`StateBackend`) and mounts `backend/skills/`
+  read-only under `/skills/`. Options of `default_backend`:
+  `workspace="/workspace/"` routes that folder to real files in
+  `tmp/agents_fs/{thread_id}` (`AGENTS_FS_DIR`); `routes={prefix: backend}`
+  adds your own routes; `sandbox=True` makes the whole default filesystem a
+  `LocalShellBackend` in that folder, with the `execute` tool (no isolation:
+  development only). `backend=StateBackend()` keeps only the state. Files on
+  disk are not in the `files` state key. The folder of a thread is deleted
+  with its last run (`RunService.delete`).
+- **Middleware**: `middleware=` takes instances or factories (a class, a
+  `lambda`). Factories give every run fresh instances: use them for middleware
+  that keep state. On a name clash, your middleware replaces the built-in one.
+- **Interpreter**: `interpreter=True` adds `CodeInterpreterMiddleware(mode="turn")`
+  of `langchain-quickjs` (an `eval` tool running JavaScript in QuickJS, which can
+  also call subagents with `task()`). Pass an instance or a factory to configure
+  it (`timeout`, `memory_limit`, `ptc`...). The interpreter state does not
+  survive the turn: it lives in the deep agent's private state, which the
+  parent graph does not keep.
+- **Subagents** (called through the `task` tool): native
+  [`deepagents` specs](https://docs.langchain.com/oss/python/deepagents/subagents)
+  (`SubAgent` dict, `CompiledSubAgent`, `AsyncSubAgent`), or `DeepAgent`
+  instances (built for each run, same thread folder; they need a
+  `description`). In a `SubAgent` dict, `system_prompt` can name a
+  `prompts/<name>.md` file and `middleware` accepts factories. As in
+  `deepagents`, a subagent uses the parent's backend and permissions and, unless
+  it sets `tools`, the parent's tools; it does **not** get the parent's
+  middleware or skills (except with `"mode": "fork"`, and the automatic
+  `general-purpose` subagent, which gets the skills).
+  `subagent_defaults` pre-fills these native keys for every subagent:
+  `middleware` is added to the subagent's own, other keys (`skills`,
+  `permissions`, `interrupt_on`, `model`...) are set only when the subagent has
+  none. It does not apply to compiled, async or `fork` subagents, nor to
+  `general-purpose` (declare your own `"general-purpose"` subagent to change it).
 - **Model**: the run's model (chosen in the UI / API) > the agent's
   `model_profile` > default. Subagents without their own `model` use the same.
-- **Prompt**: `format_prompt(state)` fills `{placeholders}`; the compiled agent
-  is cached and rebuilt only when the prompt or the model changes.
+- **Prompt**: `format_prompt(state)` fills `{placeholders}` at every run.
 - **Planning**: `write_todos` (`TodoListMiddleware`) is added by `DeepAgent`
   (`planning=False` to remove it); it is not a default of `create_deep_agent`.
 - **Trace**: subagents run inside the `task` tool; their steps are nested

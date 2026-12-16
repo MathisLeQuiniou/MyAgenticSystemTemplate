@@ -19,6 +19,7 @@ BACKEND_DIR = ROOT_DIR / "backend"
 CONFIG_DIR = BACKEND_DIR / "config"
 PROMPTS_DIR = BACKEND_DIR / "prompts"
 SKILLS_DIR = BACKEND_DIR / "skills"
+AGENTS_FS_DIR = ROOT_DIR / "tmp" / "agents_fs"
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -53,6 +54,9 @@ class Settings(BaseSettings):
     # --- Skills ------------------------------------------------------------
     skills_dir: Path = SKILLS_DIR
     skill_max_file_chars: int = 50_000  # max size returned by load_skill / read_skill_file
+
+    # --- Deep agents -------------------------------------------------------
+    agents_fs_dir: Path = AGENTS_FS_DIR  # on-disk workspace of a DeepAgent: one sub-folder per thread_id
 
     # --- Graph execution -----------------------------------------------------
     graph_recursion_limit: int = 50

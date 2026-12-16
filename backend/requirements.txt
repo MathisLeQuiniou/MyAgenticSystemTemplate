@@ -6,10 +6,10 @@ langchain-openai
 langchain-ollama
 langchain-mcp-adapters
 mcp
-deepagents
+langchain-quickjs  
 
 # --- Observability ------------------------------------------------------
-langsmith  # optional tracing to LangSmith, enabled with LANGSMITH_TRACING=true
+langsmith 
 
 # --- API ------------------------------------------------------------------
 fastapi

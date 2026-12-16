@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
+from backend.agentic.agents import remove_thread_dir
 from backend.agentic.graphs import GraphRegistry
 from backend.config import get_profile, get_settings
 from backend.db import EventRepository, RunRepository
@@ -75,7 +76,7 @@ class RunService:
         )
 
     async def delete(self, run: RunRead) -> RunDeleteResult:
-        """Delete a finished run from the app schema, and its thread's checkpoints if no other run uses it.
+        """Delete a finished run, and its thread's checkpoints and on-disk workspace if no other run uses it.
 
         Checkpoints are keyed by thread, not by run, and form a parent chain, so they
         are only removed when this run is the last one on its thread. They are deleted
@@ -90,6 +91,8 @@ class RunService:
         if others == 0 and self.checkpointer is not None:
             await self.checkpointer.adelete_thread(run.thread_id)
             checkpoints_deleted = True
+        if others == 0:
+            remove_thread_dir(run.thread_id)  # on-disk workspace of the thread's deep agents (tmp/agents_fs/)
 
         await self.runs.delete(run.id)
         self.bus.close(run.id)  # end any SSE stream still attached to this run
