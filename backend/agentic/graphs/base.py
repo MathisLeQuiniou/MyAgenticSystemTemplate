@@ -74,6 +74,7 @@ class BaseGraph(ABC):
         so the frontend can map events onto this graph: keep both in sync.
         """
         g = self.compiled.get_graph(xray=True)
+        self._expand_deep_agents(g)
         nodes: list[GraphNode] = []
         for node_id, node in g.nodes.items():
             kind = "start" if node_id.endswith("__start__") else "end" if node_id.endswith("__end__") else "node"
@@ -89,3 +90,40 @@ class BaseGraph(ABC):
         except Exception:  # noqa: BLE001
             mermaid = None
         return GraphDescription(name=self.name, description=self.description, nodes=nodes, edges=edges, mermaid=mermaid)
+
+    def _expand_deep_agents(self, g: Any) -> None:
+        """Replace each deep agent node by its inner graph, like `xray` does for compiled subgraphs.
+
+        A `DeepAgent` is built at every run, so `get_graph(xray=True)` only sees a function:
+        its node carries the agent (`DeepAgent.as_node`), whose `preview_graph()` gives the
+        structure. Its subagents are added as `<agent>:subagents:<name>` nodes, linked to the
+        agent's `tools` node (they run inside the `task` tool). On any error the node stays as is.
+        """
+        for name, spec in self.compiled.builder.nodes.items():
+            runnable = spec.runnable
+            agent = getattr(getattr(runnable, "afunc", None), "agent", None) or getattr(getattr(runnable, "func", None), "agent", None)
+            if agent is None or not hasattr(agent, "preview_graph") or name not in g.nodes:
+                continue
+            try:
+                sub = agent.preview_graph()
+            except Exception:  # noqa: BLE001 - keep the single node
+                continue
+            if len(sub.nodes) <= 1 or not sub.first_node() or not sub.last_node():
+                continue
+            sub.trim_first_node()
+            sub.trim_last_node()
+            g.nodes.pop(name)
+            first, last = g.extend(sub, prefix=name)
+            for idx, edge in enumerate(g.edges):
+                if edge.source == name:
+                    edge = edge.copy(source=last.id)
+                if edge.target == name:
+                    edge = edge.copy(target=first.id)
+                g.edges[idx] = edge
+            tools = g.nodes.get(f"{name}:tools")
+            if tools is None:
+                continue
+            for sub_name in agent.subagent_names():
+                node = g.add_node(None, f"{name}:subagents:{sub_name}")
+                g.add_edge(tools, node, conditional=True)
+                g.add_edge(node, tools, conditional=True)

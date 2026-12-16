@@ -34,7 +34,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Union
 
 from deepagents import CompiledSubAgent, FilesystemPermission, SubAgent, create_deep_agent
-from deepagents.backends import CompositeBackend
+from deepagents.backends import CompositeBackend, StateBackend
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.async_subagents import AsyncSubAgent
 from langchain.agents.middleware import AgentMiddleware, TodoListMiddleware
@@ -97,6 +97,16 @@ def merge_middleware(*groups: Sequence[MiddlewareSpec]) -> list[AgentMiddleware]
 
 def thread_id_of(config: RunnableConfig | None) -> str | None:
     return ((config or {}).get("configurable") or {}).get("thread_id")
+
+def _code_interpreter() -> AgentMiddleware:
+    """`eval` tool (JavaScript in QuickJS). `mode="turn"`: the deep agent runs as a node and its
+    private state (where the interpreter snapshot lives) does not reach the parent graph, so the
+    interpreter is reset at each turn of the thread."""
+    try:
+        interpreter = CodeInterpreterMiddleware(mode="turn")
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise ImportError('interpreter=True needs langchain-quickjs: pip install "deepagents[quickjs]"') from exc
+    return interpreter
 
 
 class DeepAgent(BaseAgent):
@@ -175,10 +185,12 @@ class DeepAgent(BaseAgent):
         config: RunnableConfig | None = None,
         *,
         defaults: Mapping[str, Any] | None = None,
+        backend: BackendProtocol | None = None,
     ) -> CompiledStateGraph:
-        """Build the deep agent for one run. `defaults`: `subagent_defaults` of a parent `DeepAgent`."""
+        """Build the deep agent for one run. `defaults`: `subagent_defaults` of a parent `DeepAgent`.
+        `backend`: overrides `self.backend` (used by `preview_graph()`)."""
         defaults = defaults or {}
-        backend = self.resolve_backend(thread_id_of(config))
+        backend = backend or self.resolve_backend(thread_id_of(config))
 
         kwargs = dict(self.deep_agent_kwargs)
         for key in _DEEP_AGENT_DEFAULT_KWARGS:
@@ -235,13 +247,23 @@ class DeepAgent(BaseAgent):
     async def run(self, state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
         return await self.build(state, config).ainvoke(state, config)
 
+    def as_node(self) -> Any:
+        node = super().as_node()
+        node.agent = self  # lets `BaseGraph.describe()` show the deep agent's inner graph
+        return node
 
-def _code_interpreter() -> AgentMiddleware:
-    """`eval` tool (JavaScript in QuickJS). `mode="turn"`: the deep agent runs as a node and its
-    private state (where the interpreter snapshot lives) does not reach the parent graph, so the
-    interpreter is reset at each turn of the thread."""
-    try:
-        interpreter = CodeInterpreterMiddleware(mode="turn")
-    except ImportError as exc:  # pragma: no cover - optional dependency
-        raise ImportError('interpreter=True needs langchain-quickjs: pip install "deepagents[quickjs]"') from exc
-    return interpreter
+    # -- introspection for the frontend -------------------------------------------------
+    def preview_graph(self) -> Any:
+        """Inner graph of the deep agent (model, tools, middleware nodes) for `BaseGraph.describe()`.
+
+        The real agent is built per run; this one is built without a run (empty state, no
+        thread), with a state backend: the backend doesn't change the graph structure.
+        """
+        return self.build({}, None, backend=StateBackend()).get_graph(xray=True)
+
+    def subagent_names(self) -> list[str]:
+        """Names of the subagents callable through `task` (incl. the automatic `general-purpose`)."""
+        names = [sub.name if isinstance(sub, DeepAgent) else sub["name"] for sub in self.subagents]
+        if "general-purpose" not in names:
+            names.insert(0, "general-purpose")
+        return names

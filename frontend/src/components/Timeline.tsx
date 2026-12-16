@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Span } from "../lib/trace";
-import { formatDuration } from "../lib/trace";
+import { formatDuration, isMiddlewareNode, subagentNode } from "../lib/trace";
 
 interface Props {
   spans: Span[];
@@ -9,6 +9,8 @@ interface Props {
   /** Only show spans of this graph node (and its children). */
   nodeFilter: string | null;
   tokens: Record<string, string>;
+  /** Hide the spans of middleware nodes (their children are shown in their place). */
+  hideMiddleware: boolean;
 }
 
 const KIND_LABEL = { node: "NODE", llm: "LLM", tool: "TOOL", custom: "EVENT" } as const;
@@ -25,8 +27,21 @@ function describe(span: Span): { badge: string; badgeClass: string; label: strin
   return { badge: KIND_LABEL[span.kind], badgeClass: `kind-${span.kind}`, label };
 }
 
+/** Spans to display: hidden middleware spans are replaced by their children. */
+function visible(spans: Span[], hide: boolean): Span[] {
+  if (!hide) return spans;
+  return spans.flatMap((s) => (s.kind === "node" && s.nodePath && isMiddlewareNode(s.nodePath) ? visible(s.children, hide) : [s]));
+}
+
+/** Does this span (or a descendant) call the subagent of graph node `filter` through `task`? */
+function callsSubagent(span: Span, filter: string): boolean {
+  if (span.kind === "tool" && subagentNode(span.name, span.nodePath, span.start.payload) === filter) return true;
+  return span.children.some((c) => callsSubagent(c, filter));
+}
+
 function matchesFilter(span: Span, filter: string | null): boolean {
   if (!filter) return true;
+  if (filter.includes(":subagents:")) return callsSubagent(span, filter);
   return span.nodePath === filter || filter.startsWith(span.nodePath + ":") || !!span.nodePath?.startsWith(filter + ":");
 }
 
@@ -34,7 +49,10 @@ function SpanRow({ span, depth, props }: { span: Span; depth: number; props: Pro
   const [open, setOpen] = useState(true);
   const usage = span.end?.payload?.usage;
   const live = span.kind === "llm" && span.status === "running" ? props.tokens[span.id] : undefined;
-  const children = span.children.filter((c) => c.kind !== "node" || matchesFilter(c, props.nodeFilter));
+  const children = visible(span.children, props.hideMiddleware).filter(
+    // Steps run inside a tool (a subagent called by `task`) stay visible with their tool.
+    (c) => c.kind !== "node" || span.kind === "tool" || matchesFilter(c, props.nodeFilter),
+  );
   const { badge, badgeClass, label } = describe(span);
 
   return (
@@ -72,7 +90,7 @@ function SpanRow({ span, depth, props }: { span: Span; depth: number; props: Pro
 }
 
 export function Timeline(props: Props) {
-  const roots = props.spans.filter((s) => matchesFilter(s, props.nodeFilter));
+  const roots = visible(props.spans, props.hideMiddleware).filter((s) => matchesFilter(s, props.nodeFilter));
   if (roots.length === 0) return <div className="empty">No steps yet.</div>;
   return (
     <div className="timeline">

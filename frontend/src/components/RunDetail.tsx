@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { GraphDescription, Run } from "../api/types";
 import { useRunEvents } from "../hooks/useRunEvents";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
-import { buildSpanTree, computePath, formatDuration, traversedEdges, type Span } from "../lib/trace";
+import { buildSpanTree, computePath, formatDuration, hideMiddleware, isMiddlewareNode, traversedEdges, type Span } from "../lib/trace";
 import { GraphView } from "./GraphView";
 import { Markdown } from "./Markdown";
 import { SpanDetails } from "./SpanDetails";
@@ -29,6 +29,7 @@ export function RunDetail({ runId, onRunChanged, onRunDeleted }: Props) {
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [selectedSpan, setSelectedSpan] = useState<Span | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showMiddleware, setShowMiddleware] = useState(false);
   const { events, tokens, live, finished } = useRunEvents(runId);
 
   // Load run + graph structure.
@@ -57,10 +58,13 @@ export function RunDetail({ runId, onRunChanged, onRunDeleted }: Props) {
   }, [finished, runId]);
 
   const spans = useMemo(() => buildSpanTree(events), [events]);
-  const { path, visits } = useMemo(() => computePath(events, graph), [events, graph]);
+  // Graph as displayed: middleware nodes are hidden unless the toggle is on.
+  const hasMiddleware = useMemo(() => !!graph?.nodes.some((n) => isMiddlewareNode(n.id)), [graph]);
+  const shownGraph = useMemo(() => (graph && !showMiddleware ? hideMiddleware(graph) : graph), [graph, showMiddleware]);
+  const { path, visits } = useMemo(() => computePath(events, shownGraph), [events, shownGraph]);
   const edgesTaken = useMemo(
-    () => traversedEdges(path, graph, events.some((e) => e.type === "run_completed")),
-    [path, graph, events],
+    () => traversedEdges(path, shownGraph, events.some((e) => e.type === "run_completed")),
+    [path, shownGraph, events],
   );
 
   // Keep the selected span in sync with new events (status/duration updates).
@@ -142,9 +146,22 @@ export function RunDetail({ runId, onRunChanged, onRunDeleted }: Props) {
               {path.length} step{path.length !== 1 ? "s" : ""}
               {selectedNode ? ` · filter: ${selectedNode}` : " · click a node to filter"}
             </span>
+            {hasMiddleware && (
+              <label className="middleware-toggle" title="Show or hide middleware nodes in the graph and the trace">
+                <input
+                  type="checkbox"
+                  checked={showMiddleware}
+                  onChange={(e) => {
+                    setShowMiddleware(e.target.checked);
+                    if (selectedNode && isMiddlewareNode(selectedNode)) setSelectedNode(null);
+                  }}
+                />
+                Middlewares
+              </label>
+            )}
           </div>
-          {graph && (
-            <GraphView graph={graph} visits={visits} edgesTaken={edgesTaken} selectedNode={selectedNode} onSelectNode={setSelectedNode} />
+          {shownGraph && (
+            <GraphView graph={shownGraph} visits={visits} edgesTaken={edgesTaken} selectedNode={selectedNode} onSelectNode={setSelectedNode} />
           )}
           <div className="path-strip">
             {path.map((p, i) => (
@@ -166,6 +183,7 @@ export function RunDetail({ runId, onRunChanged, onRunDeleted }: Props) {
             onSelectSpan={setSelectedSpan}
             nodeFilter={selectedNode}
             tokens={tokens}
+            hideMiddleware={!showMiddleware}
           />
           {liveSelected && <SpanDetails span={liveSelected} onClose={() => setSelectedSpan(null)} />}
         </section>

@@ -186,12 +186,14 @@ button.link { background: none; color: var(--accent); padding: 2px 0; font-weigh
 .flow-node.status-running { border-color: var(--run); background: var(--run-soft); animation: pulse 1.2s infinite; }
 .flow-node.status-error { border-color: var(--err); background: var(--err-soft); }
 .flow-node.selected { box-shadow: 0 0 0 3px var(--accent); }
+.flow-node.subagent { border-style: dashed; border-radius: 22px; }
 .flow-node-order {
   position: absolute; top: -9px; right: -9px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700;
   border-radius: 99px; padding: 1px 6px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .flow-terminal { width: 18px; height: 18px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--muted); }
 .flow-terminal.visited { background: var(--accent); border-color: var(--accent); }
+.middleware-toggle { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; }
 .path-strip { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--border); }
 .path-step { font-family: var(--mono); font-size: 11px; background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
 .path-step:not(:last-child)::after { content: " →"; color: var(--muted); }
